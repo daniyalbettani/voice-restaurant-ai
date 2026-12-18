@@ -37,6 +37,11 @@ const userSchema = new mongoose.Schema(
       type: Date,
       default: null,
     },
+    deliveryAddress: {
+      street: { type: String, default: "" },
+      city: { type: String, default: "" },
+      phone: { type: String, default: "" },
+    },
   },
   { timestamps: true },
 );

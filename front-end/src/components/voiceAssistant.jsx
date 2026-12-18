@@ -1,4 +1,4 @@
-import { useState, useRef } from "react";
+import { useState } from "react";
 import { useSpeechRecognition } from "../hooks/useSpeechRecognition";
 import { useAuth } from "../context/AuthContext";
 import { useCart } from "../context/CartContext";
@@ -19,8 +19,10 @@ const VoiceAssistant = () => {
   const [processing, setProcessing] = useState(false);
   const [lang, setLang] = useState("en-IN");
   const [orderNum, setOrderNum] = useState("");
+  const [draftItems, setDraftItems] = useState([]);
+  const [needsAddress, setNeedsAddress] = useState(false);
 
-  const { user, isLoggedIn } = useAuth();
+  const { isLoggedIn } = useAuth();
   const { setAuthRequired, refreshCart, setCartOpen } = useCart();
 
   // Get stored JWT token (same key used by CartContext)
@@ -41,6 +43,7 @@ const VoiceAssistant = () => {
 
     setTranscript(text);
     setProcessing(true);
+    setNeedsAddress(false);
 
     try {
       const token = getToken();
@@ -52,15 +55,15 @@ const VoiceAssistant = () => {
         return;
       }
 
-      // ── Call the new Gemini-powered backend endpoint ─────────────────────
+      // ── Call the Gemini-powered conversational endpoint ───────────────────
       const res = await fetch(`${API}/api/ai/process-voice`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
           Authorization: `Bearer ${token}`,
         },
-        body: JSON.stringify({ transcript: text }),
-        signal: AbortSignal.timeout(12000),
+        body: JSON.stringify({ transcript: text, draftItems }),
+        signal: AbortSignal.timeout(15000),
       });
 
       const data = await res.json();
@@ -74,7 +77,7 @@ const VoiceAssistant = () => {
         return;
       }
 
-      // ApiResponse wrapper: data.data = { actionTaken, voiceResponse, cart, order }
+      // ApiResponse wrapper: data.data = { actionTaken, voiceResponse, draftItems, cart, order }
       const result = data?.data || data;
       const voiceResponse = result?.voiceResponse || "Got it!";
       const actionTaken = result?.actionTaken || "GENERAL_QUERY";
@@ -82,15 +85,25 @@ const VoiceAssistant = () => {
       setResponseMsg(voiceResponse);
       speak(voiceResponse);
 
-      // ── Sync CartContext after any cart-mutating intent ──────────────────
-      if (["ADD_TO_CART", "REORDER_LAST_MEAL", "PLACE_ORDER"].includes(actionTaken)) {
+      // Update conversational voice draft (items stay here, NOT in Cart)
+      if (Array.isArray(result?.draftItems)) {
+        setDraftItems(result.draftItems);
+      }
+
+      // Only sync CartContext when the backend actually touched the Cart
+      if (result?.cart !== null && result?.cart !== undefined) {
         await refreshCart();
       }
 
-      // ── If order was placed via voice, show order number ─────────────────
+      if (actionTaken === "NEEDS_ADDRESS_CART") {
+        setNeedsAddress(true);
+      }
+
+      // If order was placed via voice, show order number
       if (actionTaken === "PLACE_ORDER" && result?.order?._id) {
         const idStr = result.order._id.toString().slice(-6).toUpperCase();
         setOrderNum(idStr);
+        setDraftItems([]);
       } else {
         setOrderNum("");
       }
@@ -132,7 +145,14 @@ const VoiceAssistant = () => {
     setTranscript("");
     setResponseMsg("");
     setOrderNum("");
+    setDraftItems([]);
+    setNeedsAddress(false);
   };
+
+  const draftTotal = draftItems.reduce(
+    (sum, item) => sum + Number(item.price || 0) * Number(item.quantity || 1),
+    0,
+  );
 
   return (
     <section className="section voice-section" id="voice">
@@ -190,8 +210,8 @@ const VoiceAssistant = () => {
           }}
         >
           {lang === "en-IN"
-            ? '🇵🇰 e.g. "mujhe 2 burger aur 3 pizza chahiye" or "1 biryani and 2 coke"'
-            : '🇺🇸 e.g. "I want two burgers and three pizzas please"'}
+            ? '🇵🇰 e.g. "mujhe 2 burger chahiye" → then "haan confirm kar do"'
+            : '🇺🇸 e.g. "I want two burgers" → then "yes confirm my order"'}
         </p>
 
         {/* Mic button */}
@@ -223,7 +243,9 @@ const VoiceAssistant = () => {
             ? "🤖 Understanding your order…"
             : listening
               ? "🎙️ Listening… speak now"
-              : "Tap mic and speak your order"}
+              : draftItems.length > 0
+                ? "Tap mic to add more or say 'confirm kar do'"
+                : "Tap mic and speak your order"}
         </p>
 
         {/* Waveform */}
@@ -235,11 +257,85 @@ const VoiceAssistant = () => {
           </div>
         )}
 
+        {/* Current Voice Order Draft (NOT in cart) */}
+        {draftItems.length > 0 && !orderNum && (
+          <div
+            className="glass"
+            style={{
+              marginTop: "20px",
+              padding: "16px 18px",
+              borderRadius: "14px",
+              border: "1px solid rgba(249,115,22,0.35)",
+              background: "rgba(249,115,22,0.06)",
+            }}
+          >
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                marginBottom: "10px",
+              }}
+            >
+              <span style={{ fontWeight: 800, fontSize: "14px", color: "var(--orange-light)" }}>
+                📝 Voice Order Draft (Not in Cart)
+              </span>
+              <button
+                onClick={() => setDraftItems([])}
+                style={{
+                  background: "transparent",
+                  border: "none",
+                  color: "var(--text3)",
+                  cursor: "pointer",
+                  fontSize: "12px",
+                  fontWeight: 600,
+                }}
+              >
+                ✕ Clear
+              </button>
+            </div>
+            <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+              {draftItems.map((item) => (
+                <div
+                  key={item.menuItemId}
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    fontSize: "13px",
+                    color: "var(--text2)",
+                  }}
+                >
+                  <span style={{ textTransform: "capitalize", fontWeight: 600 }}>
+                    {item.quantity} × {item.name}
+                  </span>
+                  <span style={{ fontWeight: 700, color: "var(--text)" }}>
+                    Rs {item.price * item.quantity}
+                  </span>
+                </div>
+              ))}
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  borderTop: "1px solid var(--border)",
+                  paddingTop: "8px",
+                  marginTop: "4px",
+                  fontWeight: 800,
+                  fontSize: "14px",
+                }}
+              >
+                <span>Subtotal</span>
+                <span style={{ color: "var(--orange-light)" }}>Rs {draftTotal}</span>
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* Transcript display */}
         {transcript && transcript !== "__no_speech__" && (
           <div
             className="chat-bubble bubble-user"
-            style={{ marginTop: "32px" }}
+            style={{ marginTop: "24px" }}
           >
             <div className="bubble-label">You said</div>
             <div className="bubble-text">"{transcript}"</div>
@@ -314,13 +410,15 @@ const VoiceAssistant = () => {
               flexWrap: "wrap",
             }}
           >
-            <button
-              className="btn btn-primary"
-              style={{ padding: "10px 20px" }}
-              onClick={handleViewCart}
-            >
-              🛒 View Cart
-            </button>
+            {needsAddress && (
+              <button
+                className="btn btn-primary"
+                style={{ padding: "10px 20px" }}
+                onClick={handleViewCart}
+              >
+                📍 Add Address & Checkout
+              </button>
+            )}
             <button
               className="btn btn-secondary"
               style={{

@@ -20,7 +20,7 @@ export const authRouter = Router();
 
 // PUBLIC ROUTES
 authRouter.post("/send-otp", sendOtp);
-authRouter.post("/verify-otp", verifyOtp); // fixed typo: was /verfiy-otp
+authRouter.post("/verify-otp", verifyOtp);
 authRouter.post("/login", loginUser); // matches frontend /api/auth/login
 authRouter.post("/login-user", loginUser); // kept for backwards compat
 authRouter.post("/resend-otp", resendOtp);

@@ -17,6 +17,9 @@ const UserProfileModal = ({ isOpen, onClose }) => {
   const [name,       setName]       = useState('');
   const [email,      setEmail]      = useState('');
   const [avatar,     setAvatar]     = useState('');
+  const [street,     setStreet]     = useState('');
+  const [city,       setCity]       = useState('');
+  const [addrPhone,  setAddrPhone]  = useState('');
   const [loading,    setLoading]    = useState(false);
   const [msg,        setMsg]        = useState({ text: '', type: '' });
   const [nameMsg,    setNameMsg]    = useState('');
@@ -32,6 +35,9 @@ const UserProfileModal = ({ isOpen, onClose }) => {
       setName(user.name || '');
       setEmail(user.email || '');
       setAvatar(user.avatarUrl || '');
+      setStreet(user.deliveryAddress?.street || '');
+      setCity(user.deliveryAddress?.city || '');
+      setAddrPhone(user.deliveryAddress?.phone || user.phone || '');
       setShowPicker(false);
       setNameMsg('');
       setMsg({ text: '', type: '' });
@@ -42,16 +48,28 @@ const UserProfileModal = ({ isOpen, onClose }) => {
 
   // Fetch order history when tab switches to 'orders' — scoped to current user
   useEffect(() => {
-    if (tab !== 'orders' || !user) return;
+    if (tab !== 'orders' || !user || !token) return;
     setOrders([]);    // clear stale data before fresh fetch
     setOrdLoad(true);
-    const uid = user._id || user.id;
-    fetch(`${API}/api/orders/user/${uid}`)
+    fetch(`${API}/api/orders/my-orders`, {
+      headers: { Authorization: `Bearer ${token}` },
+    })
       .then(r => r.json())
-      .then(d => setOrders(Array.isArray(d) ? d : []))
+      .then(d => {
+        const arr = d?.data ?? d;
+        setOrders(
+          Array.isArray(arr)
+            ? arr.map(o => ({
+                ...o,
+                status: (o.orderStatus || o.status || '').toLowerCase(),
+                total: o.totalAmount ?? o.total ?? 0,
+              }))
+            : []
+        );
+      })
       .catch(() => setOrders([]))
       .finally(() => setOrdLoad(false));
-  }, [tab, user]);
+  }, [tab, user, token]);
 
   useEffect(() => {
     const handler = (e) => { if (e.key === 'Escape') onClose(); };
@@ -140,6 +158,27 @@ const UserProfileModal = ({ isOpen, onClose }) => {
     finally { setLoading(false); }
   };
 
+  const handleSaveAddress = async () => {
+    if (!street.trim() || !city.trim()) {
+      flash('Please enter both street and city.', 'error');
+      return;
+    }
+    setLoading(true);
+    try {
+      const data = await callProfile({
+        deliveryAddress: {
+          street: street.trim(),
+          city: city.trim(),
+          phone: addrPhone.trim(),
+        },
+        ...(addrPhone.trim() ? { phone: addrPhone.trim() } : {}),
+      });
+      syncUser(data);
+      flash('Delivery address saved! Voice orders can now checkout directly. ✅');
+    } catch (err) { flash(err.message, 'error'); }
+    finally { setLoading(false); }
+  };
+
   const handleDelete = async () => {
     if (!window.confirm('⚠️ Permanently delete your account and all data?')) return;
     if (!window.confirm('Last chance — this cannot be undone!')) return;
@@ -166,7 +205,7 @@ const UserProfileModal = ({ isOpen, onClose }) => {
     try {
       const res = await fetch(`${API}/api/orders/${orderId}/cancel`, {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
       });
       let data = {};
       try { data = await res.json(); } catch (e) { console.error('JSON parse error:', e); }
@@ -334,6 +373,25 @@ const UserProfileModal = ({ isOpen, onClose }) => {
                   onBlur={e=>e.target.style.borderColor='var(--border)'} />
                 <button onClick={handleSaveEmail} disabled={loading||email===user.email} style={btnOrange}>Save</button>
               </div>
+            </div>
+
+            {/* Saved Delivery Address */}
+            <div style={{ background:'var(--bg2)',borderRadius:'11px',padding:'14px',border:'1px solid var(--border)',display:'flex',flexDirection:'column',gap:'10px' }}>
+              <div style={{ fontSize:'11px',fontWeight:700,color:'var(--text2)',textTransform:'uppercase',letterSpacing:'1px' }}>📍 Saved Delivery Address (for Voice Orders)</div>
+              <input value={street} onChange={e => setStreet(e.target.value)} style={inp} placeholder="Street / Area (e.g. 12-B, Gulshan Block 7)"
+                onFocus={e=>e.target.style.borderColor='var(--orange)'}
+                onBlur={e=>e.target.style.borderColor='var(--border)'} />
+              <div style={{ display:'flex',gap:'8px' }}>
+                <input value={city} onChange={e => setCity(e.target.value)} style={{ ...inp,flex:1 }} placeholder="City"
+                  onFocus={e=>e.target.style.borderColor='var(--orange)'}
+                  onBlur={e=>e.target.style.borderColor='var(--border)'} />
+                <input value={addrPhone} onChange={e => setAddrPhone(e.target.value)} style={{ ...inp,flex:1 }} placeholder="Phone"
+                  onFocus={e=>e.target.style.borderColor='var(--orange)'}
+                  onBlur={e=>e.target.style.borderColor='var(--border)'} />
+              </div>
+              <button onClick={handleSaveAddress} disabled={loading} style={{ ...btnOrange, alignSelf:'flex-start' }}>
+                {loading ? '⏳ Saving…' : '💾 Save Delivery Address'}
+              </button>
             </div>
 
             {/* Account Info */}

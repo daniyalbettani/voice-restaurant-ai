@@ -108,6 +108,7 @@ export const verifyOtp = asyncHandler(async (req, res) => {
       email: user.email,
       phone: user.phone,
       role: user.role,
+      deliveryAddress: user.deliveryAddress || { street: "", city: "", phone: "" },
     };
 
     return res
@@ -158,6 +159,7 @@ export const loginUser = asyncHandler(async (req, res) => {
     email: user.email,
     phone: user.phone,
     role: user.role,
+    deliveryAddress: user.deliveryAddress || { street: "", city: "", phone: "" },
   };
 
   return res
@@ -202,6 +204,7 @@ export const getCurrentUser = asyncHandler(async (req, res) => {
       phone: user.phone,
       role: user.role,
       avatarUrl: user.avatarUrl,
+      deliveryAddress: user.deliveryAddress || { street: "", city: "", phone: "" },
     }, "User profile fetched")
   );
 });
@@ -238,7 +241,7 @@ export const resendOtp = asyncHandler(async (req, res) => {
  * @access  Private
  */
 export const updateProfile = asyncHandler(async (req, res) => {
-  const { name, email, avatarUrl } = req.body;
+  const { name, email, avatarUrl, phone, deliveryAddress } = req.body;
   const user = await User.findById(req.user._id); // ← use _id
   if (!user) throw new ApiError(404, "User not found");
 
@@ -263,6 +266,14 @@ export const updateProfile = asyncHandler(async (req, res) => {
   }
 
   if (avatarUrl !== undefined) user.avatarUrl = avatarUrl;
+  if (phone !== undefined) user.phone = String(phone).trim();
+  if (deliveryAddress && typeof deliveryAddress === "object") {
+    user.deliveryAddress = {
+      street: String(deliveryAddress.street ?? user.deliveryAddress?.street ?? "").trim(),
+      city: String(deliveryAddress.city ?? user.deliveryAddress?.city ?? "").trim(),
+      phone: String(deliveryAddress.phone ?? user.deliveryAddress?.phone ?? user.phone ?? "").trim(),
+    };
+  }
   await user.save();
 
   // Issue a fresh token with updated payload
@@ -279,6 +290,7 @@ export const updateProfile = asyncHandler(async (req, res) => {
       avatarUrl: user.avatarUrl,
       role: user.role,
       nameChangedAt: user.nameChangedAt,
+      deliveryAddress: user.deliveryAddress || { street: "", city: "", phone: "" },
     },
   });
 });

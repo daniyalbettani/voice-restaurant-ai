@@ -35,6 +35,18 @@ export const createOrder = asyncHandler(async (req, res) => {
     source: "CART",
   });
 
+  // Save deliveryAddress on User profile if provided so future voice orders can use it
+  if (deliveryAddress?.street?.trim() && deliveryAddress?.city?.trim()) {
+    await User.findByIdAndUpdate(req.user._id, {
+      deliveryAddress: {
+        street: deliveryAddress.street.trim(),
+        city: deliveryAddress.city.trim(),
+        phone: (deliveryAddress.phone || req.user.phone || "").trim(),
+      },
+      ...(deliveryAddress.phone?.trim() ? { phone: deliveryAddress.phone.trim() } : {}),
+    });
+  }
+
   // Empty cart after checkout
   cart.items = [];
   cart.totalAmount = 0;
@@ -207,7 +219,6 @@ export const getMyOrders = asyncHandler(async (req, res) => {
     .json(new ApiResponse(200, orders, "User orders fetched successfully"));
 });
 
-
 /**
  * Update order status (Admin / Staff)
  * PATCH /api/orders/:id/status   body: { status }
@@ -216,9 +227,18 @@ export const updateOrderStatus = asyncHandler(async (req, res) => {
   const { id } = req.params;
   const { status } = req.body;
 
-  const VALID_STATUSES = ["PENDING", "PREPARING", "READY", "DELIVERED", "CANCELLED"];
+  const VALID_STATUSES = [
+    "PENDING",
+    "PREPARING",
+    "READY",
+    "DELIVERED",
+    "CANCELLED",
+  ];
   if (!status || !VALID_STATUSES.includes(status.toUpperCase())) {
-    throw new ApiError(400, `Invalid status. Must be one of: ${VALID_STATUSES.join(", ")}`);
+    throw new ApiError(
+      400,
+      `Invalid status. Must be one of: ${VALID_STATUSES.join(", ")}`,
+    );
   }
 
   const order = await Order.findById(id);
@@ -271,7 +291,13 @@ export const bulkDeleteOrders = asyncHandler(async (req, res) => {
 
   return res
     .status(200)
-    .json(new ApiResponse(200, { deleted: ids.length }, `${ids.length} orders deleted`));
+    .json(
+      new ApiResponse(
+        200,
+        { deleted: ids.length },
+        `${ids.length} orders deleted`,
+      ),
+    );
 });
 
 /**
@@ -302,7 +328,9 @@ export const confirmOrder = asyncHandler(async (req, res) => {
 
   return res
     .status(200)
-    .json(new ApiResponse(200, order, "Order confirmed! Chef is starting now."));
+    .json(
+      new ApiResponse(200, order, "Order confirmed! Chef is starting now."),
+    );
 });
 
 /**
@@ -337,13 +365,16 @@ export const reorderLastMeal = asyncHandler(async (req, res) => {
     if (!menuItem || menuItem.available === false) continue;
 
     const existingIdx = cart.items.findIndex(
-      (ci) => ci.menuItem.toString() === orderedItem.menuItem.toString()
+      (ci) => ci.menuItem.toString() === orderedItem.menuItem.toString(),
     );
 
     if (existingIdx > -1) {
       cart.items[existingIdx].quantity += orderedItem.quantity;
     } else {
-      cart.items.push({ menuItem: orderedItem.menuItem, quantity: orderedItem.quantity });
+      cart.items.push({
+        menuItem: orderedItem.menuItem,
+        quantity: orderedItem.quantity,
+      });
     }
   }
 
