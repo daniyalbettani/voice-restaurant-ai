@@ -5,8 +5,24 @@ import { errorHandler } from "./middlewares/error.middleware.js";
 
 const app = express();
 
+// Only these websites may call the API (and use the cookie).
+const allowedOrigins = [
+  "http://localhost:5173",              // your computer (Vite)
+  "http://127.0.0.1:5173",
+  "http://192.168.100.17:5173",         // testing from a phone on your wifi (delete if not needed)
+  "https://voice-restaurant-ai.vercel.app", // your live website
+  process.env.FRONTEND_URL?.replace(/\/$/, ""), // optional extra address from Render settings
+].filter(Boolean);
+
 const corsOptions = {
-  origin: true, // Dynamically reflects request origin to allow all domains while preserving cookies/headers
+  origin: (origin, callback) => {
+    // No origin = tools like Postman, or the Vercel proxy: allow
+    if (!origin || allowedOrigins.includes(origin)) {
+      return callback(null, true);
+    }
+    console.warn("CORS blocked this origin:", origin);
+    return callback(null, false);
+  },
   methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
   allowedHeaders: ["Content-Type", "Authorization"],
   credentials: true,
