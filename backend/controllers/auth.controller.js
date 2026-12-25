@@ -7,6 +7,14 @@ import { asyncHandler } from "../utils/asyncHandler.js";
 import { sendOTPEmail } from "../utils/email.js";
 
 const JWT_SECRET = process.env.JWT_SECRET_KEY;
+// Cookie settings, written once and used by sign-up, login and profile update.
+const isProd = process.env.NODE_ENV === "production";
+const cookieOptions = {
+  httpOnly: true,   // JavaScript cannot read it
+  secure: isProd,   // https only on the live site
+  sameSite: "lax",  // not sent with requests started by other websites
+  maxAge: 30 * 24 * 60 * 60 * 1000, // 30 days
+};
 
 // In-memory OTP store — email → { otp, data, expiresAt }
 const otpStore = new Map();
@@ -90,17 +98,7 @@ export const verifyOtp = asyncHandler(async (req, res) => {
   const superAdminEmail = process.env.SUPER_ADMIN_EMAIL?.toLowerCase().trim();
   const role = normalizedEmail === superAdminEmail ? "super_admin" : "customer";
 
-  try {
-    const user = await User.create({ name, email: normalizedEmail, password, phone, role });
-
-    const token = user.generateAccessToken();
-
-    const cookieOptions = {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === "production",
-      sameSite: process.env.NODE_ENV === "production" ? "none" : "strict",
-      maxAge: 30 * 24 * 60 * 60 * 1000, // 30 days
-    };
+  try {    const token = user.generateAccessToken();
 
     const userResponse = {
       id: user._id,
@@ -114,8 +112,7 @@ export const verifyOtp = asyncHandler(async (req, res) => {
     return res
       .status(201)
       .cookie("token", token, cookieOptions)
-      .json(new ApiResponse(201, { user: userResponse, token }, "Account created successfully!"));
-  } catch (error) {
+      .json(new ApiResponse(201, { user: userResponse }, "Account created successfully!"));} catch (error) {
     console.error("Error verifying OTP / creating user:", error);
     throw new ApiError(500, "Failed to create account. Please try again later.");
   }
@@ -146,13 +143,6 @@ export const loginUser = asyncHandler(async (req, res) => {
 
   const token = user.generateAccessToken();
 
-  const cookieOptions = {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: process.env.NODE_ENV === "production" ? "none" : "strict",
-    maxAge: 30 * 24 * 60 * 60 * 1000, // 30 days
-  };
-
   const userResponse = {
     id: user._id,
     name: user.name,
@@ -165,7 +155,7 @@ export const loginUser = asyncHandler(async (req, res) => {
   return res
     .status(200)
     .cookie("token", token, cookieOptions)
-    .json(new ApiResponse(200, { user: userResponse, token }, "User logged in successfully!"));
+    .json(new ApiResponse(200, { user: userResponse }, "User logged in successfully!"));
 });
 
 /**
@@ -174,14 +164,10 @@ export const loginUser = asyncHandler(async (req, res) => {
  * @access  Private
  */
 export const logOut = asyncHandler(async (req, res) => {
-  const cookieOptions = {
-    httpOnly: true,
-    sameSite: process.env.NODE_ENV === "production" ? "none" : "strict",
-    secure: process.env.NODE_ENV === "production",
-  };
+  // The options must match the ones used when the cookie was created
   return res
     .status(200)
-    .clearCookie("token", cookieOptions)
+    .clearCookie("token", { httpOnly: true, secure: isProd, sameSite: "lax" })
     .json(new ApiResponse(200, null, "Logged Out Successfully!"));
 });
 
@@ -197,13 +183,15 @@ export const getCurrentUser = asyncHandler(async (req, res) => {
     throw new ApiError(404, "User not found");
   }
   return res.status(200).json(
-    new ApiResponse(200, {
+        new ApiResponse(200, {
       id: user._id,
       name: user.name,
       email: user.email,
       phone: user.phone,
       role: user.role,
       avatarUrl: user.avatarUrl,
+      nameChangedAt: user.nameChangedAt,
+      createdAt: user.createdAt,
       deliveryAddress: user.deliveryAddress || { street: "", city: "", phone: "" },
     }, "User profile fetched")
   );
@@ -276,23 +264,25 @@ export const updateProfile = asyncHandler(async (req, res) => {
   }
   await user.save();
 
-  // Issue a fresh token with updated payload
+    // Fresh token (name or email inside it may have changed), sent as a new cookie
   const token = user.generateAccessToken();
 
-  return res.status(200).json({
-    message: "Profile updated successfully",
-    token,
-    user: {
-      id: user._id,
-      name: user.name,
-      email: user.email,
-      phone: user.phone,
-      avatarUrl: user.avatarUrl,
-      role: user.role,
-      nameChangedAt: user.nameChangedAt,
-      deliveryAddress: user.deliveryAddress || { street: "", city: "", phone: "" },
-    },
-  });
+  return res
+    .status(200)
+    .cookie("token", token, cookieOptions)
+    .json({
+      message: "Profile updated successfully",
+      user: {
+        id: user._id,
+        name: user.name,
+        email: user.email,
+        phone: user.phone,
+        avatarUrl: user.avatarUrl,
+        role: user.role,
+        nameChangedAt: user.nameChangedAt,
+        deliveryAddress: user.deliveryAddress || { street: "", city: "", phone: "" },
+      },
+    });
 });
 
 /**

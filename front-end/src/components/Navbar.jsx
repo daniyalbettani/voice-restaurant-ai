@@ -47,12 +47,8 @@ const Navbar = ({ isAdmin = false }) => {
     }
   };
 
-  const handleAdminLogout = () => {
-    // Clear admin portal session
-    localStorage.removeItem("vb_admin_token");
-    localStorage.removeItem("vb_admin_user");
-    // Clear customer session
-    logout();
+    const handleAdminLogout = async () => {
+    await logout(); // the server clears the cookie
     navigate("/admin/login");
   };
 

@@ -5,24 +5,29 @@ import AdminLogin from "./Pages/AdminLogin";
 import TrackOrders from "./Pages/TrackOrders";
 import OrderHistory from "./Pages/OrderHistory";
 import Navbar from "./components/Navbar";
+import { useAuth } from "./context/AuthContext";
 
-// 🔒 Protected Route Component for Staff/Admin Access
+const ADMIN_ROLES = ["staff", "sub_admin", "super_admin"];
+
+// 🔒 Protected Route for Staff/Admin.
+// It does NOT read the browser's storage. It uses the answer the server
+// already gave AuthContext ("who am I?"), which nobody can fake.
 const AdminProtectedRoute = () => {
-  const token = localStorage.getItem("vb_admin_token");
-  const user = (() => {
-    try {
-      return JSON.parse(localStorage.getItem("vb_admin_user") || "{}");
-    } catch {
-      return null;
-    }
-  })();
+  const { user, loading } = useAuth();
 
-  const isStaffOrAdmin =
-    Boolean(token) &&
-    Boolean(user?.role) &&
-    ["staff", "sub_admin", "super_admin"].includes(user.role);
+  if (loading) {
+    return (
+      <p style={{ padding: "40px", textAlign: "center", color: "var(--text2)" }}>
+        🔒 Verifying admin access...
+      </p>
+    );
+  }
 
-  return isStaffOrAdmin ? <Outlet /> : <Navigate to="/admin/login" replace />;
+  return ADMIN_ROLES.includes(user?.role) ? (
+    <Outlet />
+  ) : (
+    <Navigate to="/admin/login" replace />
+  );
 };
 
 function App() {

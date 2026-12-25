@@ -1,9 +1,8 @@
 import { useState, useEffect } from "react";
-import { useNavigate } from "react-router-dom";
 import { io } from "socket.io-client";
 import AddMenuItem from "./AddMenuItem";
-
-const API = import.meta.env.VITE_API_BASE_URL || "http://192.168.100.17:5000";
+import { useAuth } from "../context/AuthContext";
+import { apiFetch, SOCKET_URL } from "../services/apiFetch";
 
 const STATUS_FLOW = {
   pending: { next: "preparing", label: "👨‍🍳 Mark Preparing", cls: "preparing" },
@@ -40,16 +39,14 @@ const CANCEL_WINDOW_MS = 5 * 60 * 1000;
 // Normalize backend order: map orderStatus (UPPERCASE) + totalAmount → frontend shape
 const normalizeOrder = (o) => ({
   ...o,
-  status: (o.orderStatus || o.status || 'pending').toLowerCase(),
+  status: (o.orderStatus || o.status || "pending").toLowerCase(),
   total: o.totalAmount ?? o.total ?? 0,
 });
 
 const AdminDashboard = () => {
-  const navigate = useNavigate();
-
-  const [verifying, setVerifying] = useState(true);
-  const [adminUser, setAdminUser] = useState(null);
-  const [adminToken, setAdminToken] = useState("");
+  // Who is logged in comes from AuthContext (the server told it). The route
+  // guard in App.jsx already made sure this person is staff/admin.
+  const { user: adminUser, refreshUser } = useAuth();
 
   const [orders, setOrders] = useState([]);
   const [stats, setStats] = useState({
@@ -69,68 +66,22 @@ const AdminDashboard = () => {
   const [bulkDel, setBulkDel] = useState(false);
   const [now, setNow] = useState(Date.now());
 
-  // 🔒 LIVE BACKEND AUTH VERIFICATION
-  useEffect(() => {
-    const checkAdminAccess = async () => {
-      const token = localStorage.getItem("vb_admin_token");
-
-      if (!token) {
-        localStorage.removeItem("vb_admin_token");
-        localStorage.removeItem("vb_admin_user");
-        navigate("/admin/login", { replace: true });
-        return;
-      }
-
-      try {
-        const res = await fetch(`${API}/api/auth/me`, {
-          headers: {
-            Authorization: `Bearer ${token}`,
-            "Content-Type": "application/json",
-          },
-        });
-        const data = await res.json();
-        // getCurrentUser wraps in ApiResponse: { data: { id, name, role, ... } }
-        const profile = data?.data || data;
-
-        const ALLOWED_ROLES = ["staff", "sub_admin", "super_admin"];
-
-        // Reject if token is invalid or server responds with a customer role
-        if (!res.ok || !profile || !ALLOWED_ROLES.includes(profile.role)) {
-          localStorage.removeItem("vb_admin_token");
-          localStorage.removeItem("vb_admin_user");
-          navigate("/admin/login", { replace: true });
-          return;
-        }
-
-        // Successfully verified
-        setAdminToken(token);
-        setAdminUser(profile);
-        localStorage.setItem("vb_admin_user", JSON.stringify(profile));
-        setVerifying(false);
-      } catch (err) {
-        console.error("Admin verification error:", err);
-        localStorage.removeItem("vb_admin_token");
-        localStorage.removeItem("vb_admin_user");
-        navigate("/admin/login", { replace: true });
-      }
-    };
-
-    checkAdminAccess();
-  }, [navigate]);
-
   const isSuperAdmin =
     adminUser && ["super_admin", "sub_admin"].includes(adminUser.role);
-  const authHeader = {
-    Authorization: `Bearer ${adminToken}`,
-    "Content-Type": "application/json",
-  };
 
   const fetchAll = async () => {
     try {
       const [oRes, sRes] = await Promise.all([
-        fetch(`${API}/api/orders/admin/all`, { headers: authHeader }),
-        fetch(`${API}/api/orders/admin/stats`, { headers: authHeader }),
+        apiFetch("/api/orders/admin/all"),
+        apiFetch("/api/orders/admin/stats"),
       ]);
+
+      // Session ended: re-check who we are. The route guard then sends us to login.
+      if (oRes.status === 401) {
+        await refreshUser();
+        return;
+      }
+
       const [oData, sData] = await Promise.all([oRes.json(), sRes.json()]);
 
       // ApiResponse wrapper: { data: [...] }
@@ -139,12 +90,12 @@ const AdminDashboard = () => {
       const statsObj = sData?.data ?? sData;
       if (statsObj && !statsObj.message) {
         setStats({
-          total:    statsObj.totalOrders   ?? statsObj.total    ?? 0,
-          pending:  statsObj.pending  ?? 0,
+          total: statsObj.totalOrders ?? statsObj.total ?? 0,
+          pending: statsObj.pending ?? 0,
           preparing: statsObj.preparing ?? 0,
-          ready:    statsObj.ready    ?? 0,
-          done:     statsObj.delivered ?? statsObj.done ?? 0,
-          revenue:  statsObj.totalRevenue ?? statsObj.revenue ?? 0,
+          ready: statsObj.ready ?? 0,
+          done: statsObj.delivered ?? statsObj.done ?? 0,
+          revenue: statsObj.totalRevenue ?? statsObj.revenue ?? 0,
         });
       }
     } catch (err) {
@@ -158,9 +109,8 @@ const AdminDashboard = () => {
   const fetchUsers = async () => {
     setUsersLoading(true);
     try {
-      const res = await fetch(`${API}/api/admin/users`, {
-        headers: authHeader,
-      });
+      // Correct address: the users routes live under /api/auth
+      const res = await apiFetch("/api/auth/admin/users");
       const data = await res.json();
       setUsers(Array.isArray(data) ? data : []);
     } catch {
@@ -171,9 +121,9 @@ const AdminDashboard = () => {
   };
 
   useEffect(() => {
-    if (verifying) return;
     fetchAll();
-    const socket = io(API, { transports: ["websocket", "polling"] });
+    // Socket.io goes straight to Render (Vercel cannot forward websockets)
+    const socket = io(SOCKET_URL, { transports: ["websocket", "polling"] });
     socket.on("newOrder", (o) => {
       setOrders((p) => [normalizeOrder(o), ...p]);
       fetchAll();
@@ -192,7 +142,7 @@ const AdminDashboard = () => {
       fetchAll();
     });
     return () => socket.disconnect();
-  }, [verifying]);
+  }, []);
 
   useEffect(() => {
     const ticker = setInterval(() => setNow(Date.now()), 1000);
@@ -200,33 +150,12 @@ const AdminDashboard = () => {
   }, []);
 
   useEffect(() => {
-    if (tab === "staff" && isSuperAdmin && !verifying) fetchUsers();
-  }, [tab, verifying]);
-
-  // Loading state while checking token against database
-  if (verifying) {
-    return (
-      <div
-        style={{
-          display: "flex",
-          justifyContent: "center",
-          alignItems: "center",
-          minHeight: "100vh",
-          color: "var(--text2)",
-          fontSize: "15px",
-          fontWeight: 600,
-          fontFamily: "Inter, sans-serif",
-        }}
-      >
-        🔒 Verifying admin access...
-      </div>
-    );
-  }
+    if (tab === "staff" && isSuperAdmin) fetchUsers();
+  }, [tab]);
 
   const updateStatus = async (id, status) => {
-    const res = await fetch(`${API}/api/orders/${id}/status`, {
+    const res = await apiFetch(`/api/orders/${id}/status`, {
       method: "PATCH",
-      headers: authHeader,
       body: JSON.stringify({ status }),
     });
     if (res.ok) {
@@ -237,10 +166,7 @@ const AdminDashboard = () => {
 
   const deleteOrder = async (id) => {
     if (!window.confirm("Delete this order?")) return;
-    const res = await fetch(`${API}/api/orders/${id}`, {
-      method: "DELETE",
-      headers: authHeader,
-    });
+    const res = await apiFetch(`/api/orders/${id}`, { method: "DELETE" });
     if (res.ok) {
       setOrders((p) => p.filter((o) => o._id !== id));
       setSelected((s) => {
@@ -272,9 +198,8 @@ const AdminDashboard = () => {
       return;
     setBulkDel(true);
     try {
-      const res = await fetch(`${API}/api/orders/bulk`, {
+      const res = await apiFetch("/api/orders/bulk", {
         method: "DELETE",
-        headers: authHeader,
         body: JSON.stringify({ ids: [...selected] }),
       });
       if (res.ok) {
@@ -292,9 +217,8 @@ const AdminDashboard = () => {
     setBulkDel(true);
     try {
       const ids = orders.map((o) => o._id);
-      const res = await fetch(`${API}/api/orders/bulk`, {
+      const res = await apiFetch("/api/orders/bulk", {
         method: "DELETE",
-        headers: authHeader,
         body: JSON.stringify({ ids }),
       });
       if (res.ok) {
@@ -310,9 +234,8 @@ const AdminDashboard = () => {
   const changeRole = async (userId, newRole) => {
     setRoleMsg("");
     try {
-      const res = await fetch(`${API}/api/admin/users/${userId}/role`, {
+      const res = await apiFetch(`/api/auth/admin/users/${userId}/role`, {
         method: "PATCH",
-        headers: authHeader,
         body: JSON.stringify({ role: newRole }),
       });
       const data = await res.json();
@@ -737,7 +660,7 @@ const AdminDashboard = () => {
 
       {/* MENU MANAGEMENT TAB */}
       {tab === "menu" && (
-        <AddMenuItem adminToken={adminToken} />
+        <AddMenuItem />
       )}
 
       {/* STAFF MANAGEMENT TAB */}

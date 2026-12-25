@@ -1,7 +1,8 @@
 import { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
+import { apiFetch } from '../services/apiFetch';
 
-const API = import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000';
+const API = import.meta.env.VITE_API_BASE_URL;
 
 const AuthModal = ({ isOpen, onClose, defaultTab = 'login' }) => {
   const [tab, setTab] = useState(defaultTab);
@@ -77,27 +78,18 @@ const AuthModal = ({ isOpen, onClose, defaultTab = 'login' }) => {
   };
 
   // ── REGISTER STEP 2: Verify OTP ───────────────────────────────────────────
-  const handleVerifyOtp = async (e) => {
+    const handleVerifyOtp = async (e) => {
     e.preventDefault();
     setError(''); setLoading(true);
     try {
-      const res = await fetch(`${API}/api/auth/verify-otp`, {
+      const res = await apiFetch('/api/auth/verify-otp', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email: regEmail, otp }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.message || 'OTP verification failed');
 
-      // Backend wraps in ApiResponse: { statusCode, success, message, data: { user, token } }
-      const payload = data.data || data;
-      if (!payload.token || !payload.user) {
-        throw new Error('Invalid server response — please try again.');
-      }
-
-      // Auto-login after registration
-      localStorage.setItem('vb_token', payload.token);
-      localStorage.setItem('vb_user', JSON.stringify(payload.user));
+      // The server saved the login cookie. Tell AuthContext to load the new user.
       window.dispatchEvent(new Event('vb_auth_change'));
       setStep('success');
       setTimeout(onClose, 1500);

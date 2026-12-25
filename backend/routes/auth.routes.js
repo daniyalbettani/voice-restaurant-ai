@@ -26,7 +26,7 @@ authRouter.post("/login-user", loginUser); // kept for backwards compat
 authRouter.post("/resend-otp", resendOtp);
 
 // Private Routes protected by verifyJWT middleware
-authRouter.post("/log-out", verifyJWT, logOut);
+authRouter.post("/log-out", logOut);
 authRouter.get("/me", verifyJWT, getCurrentUser);
 authRouter.patch("/profile", verifyJWT, updateProfile);
 authRouter.delete("/account", verifyJWT, deleteAccount);

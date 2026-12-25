@@ -1,33 +1,7 @@
 import { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
+import { apiFetch } from '../services/apiFetch';
 
 const CartContext = createContext(null);
-
-const API = import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000';
-
-// ─── Helpers ──────────────────────────────────────────────────────────────────
-
-const getToken = () => {
-  try {
-    const t = localStorage.getItem('vb_token');
-    return t && t !== 'null' && t !== 'undefined' ? t : null;
-  } catch { return null; }
-};
-
-const authHeader = () => ({ Authorization: `Bearer ${getToken()}` });
-
-/**
- * Force-logout helper: clears all stored tokens and fires events so
- * AuthContext and CartContext both reset, then redirects to home.
- * Called whenever any API call returns 401 (token expired / invalid).
- */
-const forceLogout = () => {
-  localStorage.removeItem('vb_token');
-  localStorage.removeItem('vb_user');
-  localStorage.removeItem('vb_admin_token');
-  localStorage.removeItem('vb_admin_user');
-  window.dispatchEvent(new Event('vb_user_change'));
-  window.dispatchEvent(new Event('vb_auth_change'));
-};
 
 /**
  * Flatten a backend cart document into the flat array the UI expects:
@@ -59,31 +33,30 @@ export const CartProvider = ({ children }) => {
 
   const busy = useRef(false);
 
-  // ── Apply a backend cart response to local state ───────────────────────────
   const applyCart = useCallback((backendCart) => {
     setCart(normaliseCart(backendCart));
     setCartTotal(backendCart?.totalAmount ?? 0);
   }, []);
 
+  // The server answered 401 = not logged in (or the cookie expired):
+  // open the sign-in window and let AuthContext re-check who we are.
+  const needsLogin = useCallback(() => {
+    setAuthRequired(true);
+    window.dispatchEvent(new Event('vb_auth_change'));
+  }, []);
+
   // ── Fetch cart from backend ────────────────────────────────────────────────
   const fetchCart = useCallback(async () => {
-    const token = getToken();
-    if (!token) {
-      setCart([]);
-      setCartTotal(0);
-      return;
-    }
     try {
       setLoading(true);
-      const res  = await fetch(`${API}/api/cart`, { headers: authHeader() });
+      const res = await apiFetch('/api/cart');
       if (res.status === 401) {
-        forceLogout();
         setCart([]);
         setCartTotal(0);
         return;
       }
       const data = await res.json();
-      applyCart(data.data || data);
+      if (res.ok) applyCart(data.data || data);
     } catch (err) {
       console.error('fetchCart error:', err);
     } finally {
@@ -105,66 +78,54 @@ export const CartProvider = ({ children }) => {
 
   // ── Add to cart ────────────────────────────────────────────────────────────
   const addToCart = useCallback(async (item, quantity = 1) => {
-    if (!getToken()) { setAuthRequired(true); return false; }
     if (busy.current) return false;
     busy.current = true;
     try {
-      const res  = await fetch(`${API}/api/cart/add`, {
-        method:  'POST',
-        headers: { 'Content-Type': 'application/json', ...authHeader() },
-        body:    JSON.stringify({ menuItemId: item._id, quantity }),
+      const res = await apiFetch('/api/cart/add', {
+        method: 'POST',
+        body:   JSON.stringify({ menuItemId: item._id, quantity }),
       });
-      if (res.status === 401) { forceLogout(); return false; }
+      if (res.status === 401) { needsLogin(); return false; }
       const data = await res.json();
       if (res.ok) { applyCart(data.data || data); return true; }
       console.error('addToCart failed:', data.message);
       return false;
     } catch (err) { console.error('addToCart error:', err); return false; }
     finally { busy.current = false; }
-  }, [applyCart]);
+  }, [applyCart, needsLogin]);
 
   // ── Remove item completely ─────────────────────────────────────────────────
   const removeFromCart = useCallback(async (menuItemId) => {
-    if (!getToken()) return;
     try {
-      const res  = await fetch(`${API}/api/cart/remove/${menuItemId}`, {
-        method:  'DELETE',
-        headers: authHeader(),
-      });
-      if (res.status === 401) { forceLogout(); return; }
+      const res = await apiFetch(`/api/cart/remove/${menuItemId}`, { method: 'DELETE' });
+      if (res.status === 401) { needsLogin(); return; }
       const data = await res.json();
       if (res.ok) applyCart(data.data || data);
     } catch (err) { console.error('removeFromCart error:', err); }
-  }, [applyCart]);
+  }, [applyCart, needsLogin]);
 
   // ── Update exact quantity ──────────────────────────────────────────────────
   const updateQty = useCallback(async (menuItemId, newQty) => {
-    if (!getToken()) return;
     if (newQty <= 0) { removeFromCart(menuItemId); return; }
     if (busy.current) return;
     busy.current = true;
     try {
-      const res  = await fetch(`${API}/api/cart/update/${menuItemId}`, {
-        method:  'PATCH',
-        headers: { 'Content-Type': 'application/json', ...authHeader() },
-        body:    JSON.stringify({ quantity: newQty }),
+      const res = await apiFetch(`/api/cart/update/${menuItemId}`, {
+        method: 'PATCH',
+        body:   JSON.stringify({ quantity: newQty }),
       });
-      if (res.status === 401) { forceLogout(); return; }
+      if (res.status === 401) { needsLogin(); return; }
       const data = await res.json();
       if (res.ok) applyCart(data.data || data);
     } catch (err) { console.error('updateQty error:', err); }
     finally { busy.current = false; }
-  }, [applyCart, removeFromCart]);
+  }, [applyCart, removeFromCart, needsLogin]);
 
   // ── Clear entire cart ──────────────────────────────────────────────────────
   const clearCart = useCallback(async () => {
-    if (!getToken()) { setCart([]); setCartTotal(0); return; }
     try {
-      const res  = await fetch(`${API}/api/cart/clear`, {
-        method:  'DELETE',
-        headers: authHeader(),
-      });
-      if (res.status === 401) { forceLogout(); return; }
+      const res = await apiFetch('/api/cart/clear', { method: 'DELETE' });
+      if (res.status === 401) { setCart([]); setCartTotal(0); return; }
       const data = await res.json();
       if (res.ok) applyCart(data.data || data);
     } catch (err) { console.error('clearCart error:', err); }

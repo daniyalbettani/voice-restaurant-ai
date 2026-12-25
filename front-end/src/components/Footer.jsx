@@ -1,26 +1,12 @@
 import { Link } from 'react-router-dom';
+import { useAuth } from '../context/AuthContext';
 
 // Returns the active super_admin user from EITHER session
-const isSuperAdmin = () => {
-  try {
-    // 1. Check admin portal session
-    const adminRaw = localStorage.getItem('vb_admin_user');
-    if (adminRaw && adminRaw !== 'null' && adminRaw !== 'undefined') {
-      const adminUser = JSON.parse(adminRaw);
-      if (adminUser?.role === 'super_admin') return true;
-    }
-    // 2. Check customer portal session (super_admin can also log in via main site)
-    const userRaw = localStorage.getItem('vb_user');
-    if (userRaw && userRaw !== 'null' && userRaw !== 'undefined') {
-      const user = JSON.parse(userRaw);
-      if (user?.role === 'super_admin') return true;
-    }
-    return false;
-  } catch { return false; }
-};
+
 
 const Footer = () => {
-  const showDashboard = isSuperAdmin();
+  const { user } = useAuth();
+  const showDashboard = user?.role === 'super_admin';
 
   return (
     <footer className="footer">
