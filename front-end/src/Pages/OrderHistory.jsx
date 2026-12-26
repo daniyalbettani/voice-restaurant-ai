@@ -2,8 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
-
-const API = import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000';
+import { apiFetch } from '../services/apiFetch';
 
 const STATUS_COLOR = {
   pending:   { bg: 'rgba(245,158,11,0.12)',  color: '#f59e0b',  label: '⏳ Pending'   },
@@ -35,10 +34,7 @@ const OrderHistoryPage = () => {
     if (!isLoggedIn) return;
     setLoading(true);
     try {
-      const token = localStorage.getItem('vb_token');
-      const res   = await fetch(`${API}/api/orders/my-orders`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+     const res = await apiFetch('/api/orders/my-orders');
       const data  = await res.json();
       const arr   = data?.data ?? data;
       if (Array.isArray(arr)) {
@@ -63,11 +59,7 @@ const OrderHistoryPage = () => {
   const handleReorder = async (orderId) => {
     setReordering(orderId);
     try {
-      const token = localStorage.getItem('vb_token');
-      const res   = await fetch(`${API}/api/orders/reorder`, {
-        method:  'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      });
+      const res = await apiFetch('/api/orders/reorder', { method: 'POST' });
       const data  = await res.json();
       if (res.ok) {
         await refreshCart();

@@ -1,7 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { useAuth } from '../context/AuthContext';
-
-const API = import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000';
+import { apiFetch } from '../services/apiFetch';
 
 const STEPS = [
   { key: 'pending',   label: 'Order Placed',    desc: 'Awaiting kitchen',             icon: '📝' },
@@ -37,10 +36,7 @@ const TrackOrdersPage = () => {
   const fetchActiveOrders = async (currentUser) => {
     if (!currentUser) return;
     try {
-      const token = localStorage.getItem('vb_token');
-      const res  = await fetch(`${API}/api/orders/my-orders`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+     const res = await apiFetch('/api/orders/my-orders');
       const data = await res.json();
       // ApiResponse wrapper: { data: [...] }
       const ordersArr = data?.data ?? data;
@@ -109,11 +105,7 @@ const TrackOrdersPage = () => {
   const handleCancel = async (orderId) => {
     if (!window.confirm('⚠️ Are you sure you want to cancel this order?')) return;
     try {
-      const token = localStorage.getItem('vb_token');
-      const res  = await fetch(`${API}/api/orders/${orderId}/cancel`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      });
+      const res = await apiFetch(`/api/orders/${orderId}/cancel`, { method: 'PATCH' });
       const data = await res.json().catch(() => ({}));
       if (res.ok) {
         setOrders(prev => prev.filter(o => o._id !== orderId));
@@ -132,11 +124,7 @@ const TrackOrdersPage = () => {
       '🔒 Final Confirm?\n\nThis will allow the chef to start cooking RIGHT NOW.\nYou will NOT be able to cancel after this.'
     )) return;
     try {
-      const token = localStorage.getItem('vb_token');
-      const res  = await fetch(`${API}/api/orders/${orderId}/confirm`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      });
+      const res = await apiFetch(`/api/orders/${orderId}/confirm`, { method: 'PATCH' });
       const data = await res.json().catch(() => ({}));
       if (res.ok) {
         // Mark as locked in local state immediately (don't wait for next poll)

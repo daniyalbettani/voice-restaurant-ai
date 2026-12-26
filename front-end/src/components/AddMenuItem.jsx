@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from "react";
+import { apiFetch } from "../services/apiFetch";
 
-const API = import.meta.env.VITE_API_BASE_URL || "http://192.168.100.17:5000";
 
 const CATEGORIES = [
   { value: "fast-food",    label: "🍔 Fast Food" },
@@ -196,7 +196,7 @@ const S = {
 };
 // ─────────────────────────────────────────────────────────────────────────────
 
-export default function AddMenuItem({ adminToken }) {
+export default function AddMenuItem() {
   const [form, setForm]       = useState(EMPTY_FORM);
   const [file, setFile]       = useState(null);
   const [preview, setPreview] = useState(null);
@@ -273,9 +273,8 @@ export default function AddMenuItem({ adminToken }) {
       fd.append("description", form.description.trim());
       fd.append("image",       file); // field name must match upload.single("image")
 
-      const res = await fetch(`${API}/api/menu/create-item`, {
-        method: "POST",
-        headers: { Authorization: `Bearer ${adminToken}` },
+      const res = await apiFetch("/api/menu/create-item", {
+  method: "POST",
         // ⚠️ Do NOT set Content-Type here — browser sets it automatically
         //    with the correct multipart boundary when body is FormData
         body: fd,
@@ -305,10 +304,7 @@ export default function AddMenuItem({ adminToken }) {
     if (!window.confirm(`Delete "${item.name}" from the menu?`)) return;
     setDeleting(item._id);
     try {
-      const res = await fetch(`${API}/api/menu/${item._id}`, {
-        method: "DELETE",
-        headers: { Authorization: `Bearer ${adminToken}` },
-      });
+      const res = await apiFetch(`/api/menu/${item._id}`, { method: "DELETE" });
       if (res.ok) {
         setMenuItems((p) => p.filter((m) => m._id !== item._id));
         showToast("success", `🗑️ "${item.name}" removed.`);

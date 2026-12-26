@@ -2,10 +2,7 @@ import { useState } from "react";
 import { useSpeechRecognition } from "../hooks/useSpeechRecognition";
 import { useAuth } from "../context/AuthContext";
 import { useCart } from "../context/CartContext";
-
-const API =
-  import.meta.env.VITE_API_BASE_URL ||
-  `${window.location.protocol}//${window.location.hostname}:5000`;
+import { apiFetch } from "../services/apiFetch";
 
 // Only 2 languages supported: Roman Urdu / Eng & US English
 const LANGUAGES = [
@@ -25,14 +22,6 @@ const VoiceAssistant = () => {
   const { isLoggedIn } = useAuth();
   const { setAuthRequired, refreshCart, setCartOpen } = useCart();
 
-  // Get stored JWT token (same key used by CartContext)
-  const getToken = () => {
-    try {
-      const t = localStorage.getItem("vb_token");
-      return t && t !== "null" && t !== "undefined" ? t : null;
-    } catch { return null; }
-  };
-
   const handleSpeechResult = async (text) => {
     if (text === "__no_speech__") {
       const msg = "I didn't hear anything. Tap the mic again and speak clearly. 🎤";
@@ -46,8 +35,8 @@ const VoiceAssistant = () => {
     setNeedsAddress(false);
 
     try {
-      const token = getToken();
-      if (!token) {
+      // Not logged in? Ask them to sign in first.
+      if (!isLoggedIn) {
         const msg = "🔒 Please sign in first to use voice ordering.";
         setResponseMsg(msg);
         speak(msg);
@@ -56,12 +45,9 @@ const VoiceAssistant = () => {
       }
 
       // ── Call the Gemini-powered conversational endpoint ───────────────────
-      const res = await fetch(`${API}/api/ai/process-voice`, {
+      // apiFetch sends the login cookie by itself. No token needed here.
+      const res = await apiFetch("/api/ai/process-voice", {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
         body: JSON.stringify({ transcript: text, draftItems }),
         signal: AbortSignal.timeout(15000),
       });

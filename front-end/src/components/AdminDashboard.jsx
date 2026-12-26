@@ -37,11 +37,15 @@ const ROLE_LABEL = {
 const CANCEL_WINDOW_MS = 5 * 60 * 1000;
 
 // Normalize backend order: map orderStatus (UPPERCASE) + totalAmount → frontend shape
-const normalizeOrder = (o) => ({
-  ...o,
-  status: (o.orderStatus || o.status || "pending").toLowerCase(),
-  total: o.totalAmount ?? o.total ?? 0,
-});
+const normalizeOrder = (o) => {
+  const raw = (o.orderStatus || o.status || "pending").toLowerCase();
+  return {
+    ...o,
+    // The server calls the last step "delivered", this screen calls it "done"
+    status: raw === "delivered" ? "done" : raw,
+    total: o.totalAmount ?? o.total ?? 0,
+  };
+};
 
 const AdminDashboard = () => {
   // Who is logged in comes from AuthContext (the server told it). The route
@@ -154,14 +158,22 @@ const AdminDashboard = () => {
   }, [tab]);
 
   const updateStatus = async (id, status) => {
+    // This screen says "done", the server says "delivered"
+    const serverStatus = status === "done" ? "delivered" : status;
+
     const res = await apiFetch(`/api/orders/${id}/status`, {
       method: "PATCH",
-      body: JSON.stringify({ status }),
+      body: JSON.stringify({ status: serverStatus }),
     });
-    if (res.ok) {
-      setOrders((p) => p.map((o) => (o._id === id ? { ...o, status } : o)));
-      fetchAll();
+
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      alert(err.message || "Could not update the order status.");
+      return;
     }
+
+    setOrders((p) => p.map((o) => (o._id === id ? { ...o, status } : o)));
+    fetchAll();
   };
 
   const deleteOrder = async (id) => {
@@ -659,9 +671,7 @@ const AdminDashboard = () => {
       )}
 
       {/* MENU MANAGEMENT TAB */}
-      {tab === "menu" && (
-        <AddMenuItem />
-      )}
+      {tab === "menu" && <AddMenuItem />}
 
       {/* STAFF MANAGEMENT TAB */}
       {tab === "staff" && isSuperAdmin && (

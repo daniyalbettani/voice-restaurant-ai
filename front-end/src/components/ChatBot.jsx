@@ -1,9 +1,9 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
+import { apiFetch } from '../services/apiFetch';
 
 const API = import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000';
-
 const BOT_INTRO = {
   role: 'bot',
   text: "👋 Hi! I'm VoiceBite's AI assistant. Tell me what you'd like to order and I'll take care of it! 🍽️",
@@ -150,15 +150,10 @@ const ChatBot = () => {
       }
 
       // ── 3. Send to AI (new Gemini endpoint) ─────────────────────────────
-      const chatToken = localStorage.getItem('vb_token');
-      const res  = await fetch(`${API}/api/ai/process-voice`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(chatToken ? { Authorization: `Bearer ${chatToken}` } : {}),
-        },
-        body: JSON.stringify({ transcript: text }),
-      });
+      const res  = await apiFetch('/api/ai/process-voice', {
+  method: 'POST',
+  body: JSON.stringify({ transcript: text }),
+});
       const data = await res.json();
 
       // ApiResponse wrapper: { data: { actionTaken, voiceResponse, cart } }

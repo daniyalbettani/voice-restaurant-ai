@@ -2,8 +2,8 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useCart } from '../context/CartContext';
 import { useAuth } from '../context/AuthContext';
+import { apiFetch } from '../services/apiFetch';
 
-const API = import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000';
 
 const STEP_CART     = 'cart';
 const STEP_CHECKOUT = 'checkout';
@@ -75,10 +75,8 @@ const CartDrawer = () => {
     if (cart.length === 0) return;
     setPlacing(true);
     try {
-      const token = localStorage.getItem('vb_token');
-      const res   = await fetch(`${API}/api/orders`, {
-        method:  'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      const res   = await apiFetch('/api/orders', {
+  method:  'POST',
         body:    JSON.stringify({
           deliveryAddress: { street: address.street.trim(), city: address.city.trim(), phone: address.phone.trim() },
           paymentMethod:   payment,
